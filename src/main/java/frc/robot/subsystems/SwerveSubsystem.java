@@ -60,11 +60,12 @@ public class SwerveSubsystem extends SubsystemBase {
   // Call createModule(driveId, turnId, cancoderId, offset) for each corner
   // Note: Your IDs are (Drive, Turn, CANcoder) -> (2, 4, 3), (5, 7, 6), (8, 10,
   // 9), (11, 13, 12)
-  // Parameters: (driveId, turnId, cancoderId, offset, turnInverted)
-  private final SwerveModule frontLeft = createModule(2, 4, 3, 0.0263671875, true); // Flipped to match CANcoder 3!
-  private final SwerveModule frontRight = createModule(5, 7, 6, 0.1474609375, true);
-  private final SwerveModule backLeft = createModule(8, 10, 9, 0.08056640625, true);
-  private final SwerveModule backRight = createModule(11, 13, 12, -0.4638671875, true);
+  // Parameters: (driveId, turnId, cancoderId, offset, turnInverted,
+  // driveInverted)
+  private final SwerveModule frontLeft = createModule(2, 4, 3, 0.0263671875, true, true); // Flipped to match CANcoder
+  private final SwerveModule frontRight = createModule(5, 7, 6, 0.1474609375, true, true);
+  private final SwerveModule backLeft = createModule(8, 10, 9, 0.08056640625, true, false);
+  private final SwerveModule backRight = createModule(11, 13, 12, -0.4638671875, true, false);
 
   private final SwerveDriveKinematics kinematics = new SwerveDriveKinematics(
       frontLeftLocation, frontRightLocation, backLeftLocation, backRightLocation);
@@ -93,7 +94,8 @@ public class SwerveSubsystem extends SubsystemBase {
       int turnCanId,
       int cancoderCanId,
       double angularOffsetRotations,
-      boolean turnInverted) {
+      boolean turnInverted,
+      boolean driveInverted) {
     return new SwerveModule(
         driveCanId,
         turnCanId,
@@ -101,7 +103,7 @@ public class SwerveSubsystem extends SubsystemBase {
         angularOffsetRotations,
         WHEEL_DIAMETER_METERS,
         DRIVE_GEAR_RATIO,
-        DRIVE_INVERTED,
+        driveInverted,
         turnInverted, // <-- Passes the per-module inversion instead of the global constant
         MAX_SPEED_METERS_PER_SEC);
   }
@@ -285,11 +287,13 @@ public class SwerveSubsystem extends SubsystemBase {
       turnMotor = new SparkFlex(turnCanId, MotorType.kBrushless);
       turnEncoder = new CANcoder(cancoderCanId);
 
-      CANcoderConfiguration cancoderConfig = new CANcoderConfiguration();
-      cancoderConfig.MagnetSensor.MagnetOffset = angularOffsetRotations;
-      cancoderConfig.MagnetSensor.SensorDirection = SensorDirectionValue.CounterClockwise_Positive;
-      turnEncoder.getConfigurator().apply(cancoderConfig);
-
+      /*
+       * CANcoderConfiguration cancoderConfig = new CANcoderConfiguration();
+       * cancoderConfig.MagnetSensor.MagnetOffset = angularOffsetRotations;
+       * cancoderConfig.MagnetSensor.SensorDirection =
+       * SensorDirectionValue.CounterClockwise_Positive;
+       * turnEncoder.getConfigurator().apply(cancoderConfig);
+       */
       double drivePosConversion = (Math.PI * wheelDiameterMeters) / driveGearRatio;
       double driveVelConversion = drivePosConversion / 60.0;
 
@@ -320,7 +324,13 @@ public class SwerveSubsystem extends SubsystemBase {
 
       CANcoderConfiguration encoderConfig = new CANcoderConfiguration();
       encoderConfig.MagnetSensor.MagnetOffset = angularOffsetRotations;
-      encoderConfig.MagnetSensor.SensorDirection = SensorDirectionValue.CounterClockwise_Positive;
+      if (turnInverted) {
+        encoderConfig.MagnetSensor.SensorDirection = SensorDirectionValue.CounterClockwise_Positive;
+      } else {
+        encoderConfig.MagnetSensor.SensorDirection = SensorDirectionValue.Clockwise_Positive;
+      }
+      // encoderConfig.MagnetSensor.SensorDirection =
+      // SensorDirectionValue.CounterClockwise_Positive;
       turnEncoder.getConfigurator().apply(encoderConfig);
 
       absolutePositionSignal = turnEncoder.getAbsolutePosition();
