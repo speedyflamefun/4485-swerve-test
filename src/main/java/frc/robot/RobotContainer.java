@@ -39,20 +39,12 @@ public class RobotContainer {
   private final CommandXboxController driverController = new CommandXboxController(0);
 
   public RobotContainer() {
-
-    // Configure the trigger bindings
-    configureBindings();
     swerveSubsystem.setDefaultCommand(
-        swerveSubsystem.run(() -> {
-          // Gamepads return -1.0 when pushed UP or LEFT.
-          // WPILib expects +X (Forward), +Y (Left), and +Rot (Counter-Clockwise).
-          double xSpeed = -MathUtil.applyDeadband(driverController.getLeftY(), 0.08) * 4.5;
-          double ySpeed = -MathUtil.applyDeadband(driverController.getLeftX(), 0.08) * 4.5;
-          double rotSpeed = -MathUtil.applyDeadband(driverController.getRightX(), 0.08) * Math.PI;
-
-          // true = field-relative (matches your Pigeon 2.0 heading and CANcoders)
-          swerveSubsystem.drive(xSpeed, ySpeed, rotSpeed, true);
-        }));
+        swerveSubsystem.run(() -> swerveSubsystem.drive(
+            -MathUtil.applyDeadband(driverController.getLeftY(), 0.1) * 4.5,
+            -MathUtil.applyDeadband(driverController.getLeftX(), 0.1) * 4.5,
+            -MathUtil.applyDeadband(driverController.getRightX(), 0.1) * 6.0,
+            true)));
   }
 
   /**

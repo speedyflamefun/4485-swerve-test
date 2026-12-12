@@ -10,6 +10,9 @@ import com.ctre.phoenix6.hardware.CANcoder;
 import com.ctre.phoenix6.hardware.Pigeon2;
 import com.ctre.phoenix6.signals.SensorDirectionValue;
 
+import edu.wpi.first.wpilibj2.command.button.CommandXboxController;
+import frc.robot.Constants.OperatorConstants;
+
 import com.revrobotics.PersistMode;
 import com.revrobotics.RelativeEncoder;
 import com.revrobotics.ResetMode;
@@ -57,10 +60,11 @@ public class SwerveSubsystem extends SubsystemBase {
   // Call createModule(driveId, turnId, cancoderId, offset) for each corner
   // Note: Your IDs are (Drive, Turn, CANcoder) -> (2, 4, 3), (5, 7, 6), (8, 10,
   // 9), (11, 13, 12)
-  private final SwerveModule frontLeft = createModule(2, 4, 3, 0.0);
-  private final SwerveModule frontRight = createModule(5, 7, 6, 0.0);
-  private final SwerveModule backLeft = createModule(8, 10, 9, 0.0);
-  private final SwerveModule backRight = createModule(11, 13, 12, 0.0);
+  // Parameters: (driveId, turnId, cancoderId, offset, turnInverted)
+  private final SwerveModule frontLeft = createModule(2, 4, 3, 0.0263671875, true); // Flipped to match CANcoder 3!
+  private final SwerveModule frontRight = createModule(5, 7, 6, 0.1474609375, true);
+  private final SwerveModule backLeft = createModule(8, 10, 9, 0.08056640625, true);
+  private final SwerveModule backRight = createModule(11, 13, 12, -0.4638671875, true);
 
   private final SwerveDriveKinematics kinematics = new SwerveDriveKinematics(
       frontLeftLocation, frontRightLocation, backLeftLocation, backRightLocation);
@@ -83,7 +87,13 @@ public class SwerveSubsystem extends SubsystemBase {
    * Helper function to build any SwerveModule by passing only its CAN IDs and
    * zero offset.
    */
-  public SwerveModule createModule(int driveCanId, int turnCanId, int cancoderCanId, double angularOffsetRotations) {
+
+  public SwerveModule createModule(
+      int driveCanId,
+      int turnCanId,
+      int cancoderCanId,
+      double angularOffsetRotations,
+      boolean turnInverted) {
     return new SwerveModule(
         driveCanId,
         turnCanId,
@@ -92,14 +102,27 @@ public class SwerveSubsystem extends SubsystemBase {
         WHEEL_DIAMETER_METERS,
         DRIVE_GEAR_RATIO,
         DRIVE_INVERTED,
-        TURN_INVERTED,
+        turnInverted, // <-- Passes the per-module inversion instead of the global constant
         MAX_SPEED_METERS_PER_SEC);
   }
 
   /**
    * Drives the robot using joystick velocities.
    */
+  private final CommandXboxController m_driverController = new CommandXboxController(
+      OperatorConstants.kDriverControllerPort);
+
   public void drive(double xSpeed, double ySpeed, double rotSpeed, boolean fieldRelative) {
+    // 1. Check the 0.25 deadzone first
+    if (m_driverController.a().getAsBoolean()) {
+      setX();
+      return;
+    }
+    if (m_driverController.b().getAsBoolean()) {
+      zero();
+      return;
+    }
+
     ChassisSpeeds speeds = fieldRelative
         ? ChassisSpeeds.fromFieldRelativeSpeeds(xSpeed, ySpeed, rotSpeed, getHeading())
         : new ChassisSpeeds(xSpeed, ySpeed, rotSpeed);
@@ -114,12 +137,65 @@ public class SwerveSubsystem extends SubsystemBase {
   }
 
   /** Stops all four modules immediately. */
+
   public void stopModules() {
     frontLeft.stop();
     frontRight.stop();
     backLeft.stop();
     backRight.stop();
   }
+
+  // 2. Add setX() right below stopModules()
+  /** Locks wheels into a diamond/X-stance to resist being pushed. */
+
+  public void setX() {
+    frontLeft.setDesiredState(new SwerveModuleState(0, Rotation2d.fromDegrees(45)));// 45
+    frontRight.setDesiredState(new SwerveModuleState(0, Rotation2d.fromDegrees(-45)));// -45
+    backLeft.setDesiredState(new SwerveModuleState(0, Rotation2d.fromDegrees(-45)));// -45
+    backRight.setDesiredState(new SwerveModuleState(0, Rotation2d.fromDegrees(45)));// 45
+  }
+
+  public void zero() {
+    frontLeft.setDesiredState(new SwerveModuleState(0, Rotation2d.fromDegrees(0)));// 45
+    frontRight.setDesiredState(new SwerveModuleState(0, Rotation2d.fromDegrees(0)));// -45
+    backLeft.setDesiredState(new SwerveModuleState(0, Rotation2d.fromDegrees(0)));// -45
+    backRight.setDesiredState(new SwerveModuleState(0, Rotation2d.fromDegrees(0)));// 45
+  }
+  // public Rotation2d getHeading() {
+  // return gyro.getRotation2d();
+  // }
+
+  /**
+   * Drives the robot using joystick velocities.
+   */
+  /*
+   * public void drive(double xSpeed, double ySpeed, double rotSpeed, boolean
+   * fieldRelative) {
+   * ChassisSpeeds speeds = fieldRelative
+   * ? ChassisSpeeds.fromFieldRelativeSpeeds(xSpeed, ySpeed, rotSpeed,
+   * getHeading())
+   * : new ChassisSpeeds(xSpeed, ySpeed, rotSpeed);
+   * 
+   * SwerveModuleState[] moduleStates = kinematics.toSwerveModuleStates(speeds);
+   * SwerveDriveKinematics.desaturateWheelSpeeds(moduleStates,
+   * MAX_SPEED_METERS_PER_SEC);
+   * 
+   * frontLeft.setDesiredState(moduleStates[0]);
+   * frontRight.setDesiredState(moduleStates[1]);
+   * backLeft.setDesiredState(moduleStates[2]);
+   * backRight.setDesiredState(moduleStates[3]);
+   * }
+   * 
+   * /** Stops all four modules immediately.
+   */
+  /*
+   * public void stopModules() {
+   * frontLeft.stop();
+   * frontRight.stop();
+   * backLeft.stop();
+   * backRight.stop();
+   * }
+   */
 
   public Rotation2d getHeading() {
     return gyro.getRotation2d();
@@ -209,13 +285,18 @@ public class SwerveSubsystem extends SubsystemBase {
       turnMotor = new SparkFlex(turnCanId, MotorType.kBrushless);
       turnEncoder = new CANcoder(cancoderCanId);
 
+      CANcoderConfiguration cancoderConfig = new CANcoderConfiguration();
+      cancoderConfig.MagnetSensor.MagnetOffset = angularOffsetRotations;
+      cancoderConfig.MagnetSensor.SensorDirection = SensorDirectionValue.CounterClockwise_Positive;
+      turnEncoder.getConfigurator().apply(cancoderConfig);
+
       double drivePosConversion = (Math.PI * wheelDiameterMeters) / driveGearRatio;
       double driveVelConversion = drivePosConversion / 60.0;
 
       // 1. Configure Drive SPARK Flex (REVLib 2026 syntax)
       SparkFlexConfig driveConfig = new SparkFlexConfig();
       driveConfig.idleMode(IdleMode.kBrake)
-          .smartCurrentLimit(60)
+          .smartCurrentLimit(30)
           .inverted(driveInverted);
       driveConfig.encoder
           .positionConversionFactor(drivePosConversion)
@@ -232,12 +313,11 @@ public class SwerveSubsystem extends SubsystemBase {
       // 2. Configure Turn SPARK Flex
       SparkFlexConfig turnConfig = new SparkFlexConfig();
       turnConfig.idleMode(IdleMode.kBrake)
-          .smartCurrentLimit(40)
+          .smartCurrentLimit(30)
           .inverted(turnInverted);
       turnMotor.configure(turnConfig, ResetMode.kResetSafeParameters, PersistMode.kPersistParameters);
-
       // 3. Configure CTRE CANcoder
-      
+
       CANcoderConfiguration encoderConfig = new CANcoderConfiguration();
       encoderConfig.MagnetSensor.MagnetOffset = angularOffsetRotations;
       encoderConfig.MagnetSensor.SensorDirection = SensorDirectionValue.CounterClockwise_Positive;
@@ -248,6 +328,7 @@ public class SwerveSubsystem extends SubsystemBase {
 
       // 4. Configure RIO-side Turn PID
       turnPID = new PIDController(0.5, 0.0, 0.01);
+      // turnPID.enableContinuousInput(-0.5, 0.5);
       turnPID.enableContinuousInput(-Math.PI, Math.PI);
     }
 
